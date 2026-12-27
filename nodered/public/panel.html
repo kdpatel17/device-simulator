@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device simulator</title>
+<style>
+ :root{color-scheme:light dark}
+ body{font:14px system-ui,sans-serif;margin:1.5rem}
+ #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1rem}
+ .card{border:1px solid #8886;border-radius:8px;padding:1rem}
+ .fault{border-color:#d33;border-width:2px}
+ table{width:100%;border-collapse:collapse} td{padding:2px 0}
+ input[type=number]{width:6rem}
+ .row{display:flex;gap:.5rem;align-items:center;margin:.3rem 0;flex-wrap:wrap}
+ #msg{min-height:1.4em}
+</style></head><body>
+<h1>Device simulator</h1>
+<p id="msg" role="status"></p>
+<div id="grid"></div>
+<script>
+'use strict';
+const grid = document.getElementById('grid'), msg = document.getElementById('msg'), cards = {};
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+async function send(device, cmd) {
+  const res = await fetch(`api/devices/${encodeURIComponent(device)}/cmd`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cmd) });
+  const ack = await res.json();
+  msg.textContent = `${device}: ${ack.status || 'error'} ${ack.detail || ack.error || ''}`;
+}
+
+function build(d) {
+  const mode = el('span'), values = el('table'), card = el('section', { className: 'card' });
+  card.append(el('h3', {}, d.device, ' ', mode), values);
+  for (const [name, p] of Object.entries(d.schema)) {
+    const input = p.type === 'boolean'
+      ? el('input', { type: 'checkbox', checked: d.params[name] })
+      : el('input', { type: 'number', min: p.min, max: p.max, step: 'any', value: d.params[name] });
+    const apply = () => send(d.device, { type: 'set', params: { [name]: p.type === 'boolean' ? input.checked : input.valueAsNumber } });
+    const row = el('div', { className: 'row' }, el('label', {}, name, ' ', input));
+    if (p.type === 'boolean') input.onchange = apply; else row.append(el('button', { onclick: apply }, 'Set'));
+    card.append(row);
+  }
+  const signal = el('select', {}, ...Object.keys(d.values).map(s => el('option', {}, s)));
+  const fault = el('select', {}, ...['stuck', 'noise', 'drift', 'dropout'].map(f => el('option', {}, f)));
+  card.append(el('div', { className: 'row' }, signal, fault,
+    el('button', { onclick: () => send(d.device, { type: 'fault', signal: signal.value, fault: fault.value,
+      amount: fault.value === 'drift' ? 1 : 10, duration: 20 }) }, 'Inject for 20 s'),
+    el('button', { onclick: () => send(d.device, { type: 'clear_fault' }) }, 'Clear')));
+  grid.append(card);
+  return { card, mode, values };
+}
+
+async function refresh() {
+  try {
+    const list = await (await fetch('api/devices')).json();
+    for (const d of list) {
+      const c = cards[d.device] || (cards[d.device] = build(d));
+      c.mode.textContent = `(${d.mode})`;
+      c.card.classList.toggle('fault', d.mode === 'fault');
+      c.values.replaceChildren(...Object.entries(d.values).map(([k, v]) =>
+        el('tr', {}, el('td', {}, k), el('td', {}, k in d.faults && d.faults[k].fault === 'dropout' ? 'no data' : String(v)))));
+    }
+  } catch (e) { msg.textContent = `cannot reach the simulator: ${e.message}`; }
+  setTimeout(refresh, 1000);
+}
+refresh();
+</script></body></html>

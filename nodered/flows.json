@@ -1,0 +1,530 @@
+[
+  {
+    "id": "main",
+    "type": "tab",
+    "label": "Simulator"
+  },
+  {
+    "id": "api",
+    "type": "tab",
+    "label": "HTTP API and panel"
+  },
+  {
+    "id": "broker",
+    "type": "mqtt-broker",
+    "name": "Mosquitto",
+    "broker": "${MQTT_HOST}",
+    "port": "${MQTT_PORT}",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true
+  },
+  {
+    "id": "tick",
+    "type": "inject",
+    "z": "main",
+    "x": 130,
+    "y": 100,
+    "wires": [
+      [
+        "tickfn"
+      ]
+    ],
+    "name": "every second",
+    "props": [],
+    "repeat": "1",
+    "once": true,
+    "onceDelay": "2",
+    "crontab": "",
+    "topic": ""
+  },
+  {
+    "id": "tickfn",
+    "type": "function",
+    "z": "main",
+    "x": 320,
+    "y": 100,
+    "wires": [
+      [
+        "m1"
+      ],
+      [
+        "k1"
+      ],
+      [
+        "i1"
+      ]
+    ],
+    "name": "advance devices",
+    "func": "const influxMsg = body => ({ method: 'POST', payload: body,\n  url: `${env.get('INFLUX_URL')}/api/v2/write?org=${env.get('INFLUX_ORG')}&bucket=${env.get('INFLUX_BUCKET')}&precision=ms`,\n  headers: { Authorization: `Token ${env.get('INFLUX_TOKEN')}`, 'Content-Type': 'text/plain; charset=utf-8' } });\n\nconst sim = global.get('sim'), lib = global.get('simlib');\nconst records = sim.tick(1);\nconst mqtt = [], kafka = [];\nfor (const r of records) {\n  mqtt.push({ topic: `sim/${r.device}/telemetry`, payload: r, retain: false });\n  mqtt.push({ topic: `sim/${r.device}/state`, payload: sim.state(r.device), retain: true });\n  kafka.push({ topic: 'sim.telemetry', key: r.device, payload: r });\n}\nreturn [mqtt, kafka, influxMsg(records.map(lib.telemetryLine).join('\\n'))];",
+    "outputs": 3,
+    "noerr": 0,
+    "libs": []
+  },
+  {
+    "id": "m1",
+    "type": "mqtt out",
+    "z": "main",
+    "x": 560,
+    "y": 60,
+    "wires": [],
+    "name": "MQTT publish",
+    "topic": "",
+    "qos": "1",
+    "retain": "",
+    "broker": "broker"
+  },
+  {
+    "id": "k1",
+    "type": "sim-kafka-out",
+    "z": "main",
+    "x": 560,
+    "y": 100,
+    "wires": [],
+    "name": "Kafka publish"
+  },
+  {
+    "id": "i1",
+    "type": "http request",
+    "z": "main",
+    "x": 560,
+    "y": 140,
+    "wires": [
+      [
+        "i1-chk"
+      ]
+    ],
+    "name": "InfluxDB write",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "persist": true,
+    "authType": "",
+    "senderr": false
+  },
+  {
+    "id": "i1-chk",
+    "type": "function",
+    "z": "main",
+    "x": 760,
+    "y": 140,
+    "wires": [],
+    "name": "log write errors",
+    "outputs": 0,
+    "noerr": 0,
+    "libs": [],
+    "func": "if (msg.statusCode !== 204) node.warn(`InfluxDB write failed: ${msg.statusCode} ${msg.payload}`);\nreturn null;"
+  },
+  {
+    "id": "cmdin",
+    "type": "mqtt in",
+    "z": "main",
+    "x": 130,
+    "y": 240,
+    "wires": [
+      [
+        "applyfn"
+      ]
+    ],
+    "name": "MQTT commands",
+    "topic": "sim/+/cmd",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0
+  },
+  {
+    "id": "applyfn",
+    "type": "function",
+    "z": "main",
+    "x": 330,
+    "y": 240,
+    "wires": [
+      [
+        "m2"
+      ],
+      [
+        "k2"
+      ],
+      [
+        "i2"
+      ]
+    ],
+    "name": "apply command",
+    "func": "const influxMsg = body => ({ method: 'POST', payload: body,\n  url: `${env.get('INFLUX_URL')}/api/v2/write?org=${env.get('INFLUX_ORG')}&bucket=${env.get('INFLUX_BUCKET')}&precision=ms`,\n  headers: { Authorization: `Token ${env.get('INFLUX_TOKEN')}`, 'Content-Type': 'text/plain; charset=utf-8' } });\n\nconst sim = global.get('sim'), lib = global.get('simlib');\nconst device = msg.topic.split('/')[1];\nlet cmd = null;\ntry { cmd = JSON.parse(msg.payload); } catch (e) { /* rejected by the engine */ }\nconst ack = sim.command(device, cmd);\nconst mqtt = [{ topic: `sim/${device}/ack`, payload: ack, retain: false }];\nconst state = sim.state(device);\nif (state) mqtt.push({ topic: `sim/${device}/state`, payload: state, retain: true });\nreturn [mqtt, { topic: 'sim.acks', key: device, payload: ack }, ack.duplicate ? null : influxMsg(lib.commandLine(ack))];",
+    "outputs": 3,
+    "noerr": 0,
+    "libs": []
+  },
+  {
+    "id": "m2",
+    "type": "mqtt out",
+    "z": "main",
+    "x": 560,
+    "y": 200,
+    "wires": [],
+    "name": "MQTT publish",
+    "topic": "",
+    "qos": "1",
+    "retain": "",
+    "broker": "broker"
+  },
+  {
+    "id": "k2",
+    "type": "sim-kafka-out",
+    "z": "main",
+    "x": 560,
+    "y": 240,
+    "wires": [],
+    "name": "Kafka publish acks"
+  },
+  {
+    "id": "i2",
+    "type": "http request",
+    "z": "main",
+    "x": 560,
+    "y": 280,
+    "wires": [
+      [
+        "i2-chk"
+      ]
+    ],
+    "name": "InfluxDB write",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "persist": true,
+    "authType": "",
+    "senderr": false
+  },
+  {
+    "id": "i2-chk",
+    "type": "function",
+    "z": "main",
+    "x": 760,
+    "y": 280,
+    "wires": [],
+    "name": "log write errors",
+    "outputs": 0,
+    "noerr": 0,
+    "libs": [],
+    "func": "if (msg.statusCode !== 204) node.warn(`InfluxDB write failed: ${msg.statusCode} ${msg.payload}`);\nreturn null;"
+  },
+  {
+    "id": "kin",
+    "type": "sim-kafka-in",
+    "z": "main",
+    "x": 130,
+    "y": 380,
+    "wires": [
+      [
+        "kfn"
+      ]
+    ],
+    "name": "Kafka commands",
+    "topic": "sim.commands",
+    "group": "simulator"
+  },
+  {
+    "id": "kfn",
+    "type": "function",
+    "z": "main",
+    "x": 340,
+    "y": 380,
+    "wires": [
+      [
+        "m3"
+      ]
+    ],
+    "name": "forward to MQTT",
+    "func": "let c;\ntry { c = JSON.parse(msg.payload); } catch (e) { node.warn('Kafka command is not JSON'); return null; }\nif (!c || !global.get('simlib').ID_RE.test(c.device)) { node.warn('Kafka command needs a valid \"device\"'); return null; }\nconst { device, ...cmd } = c;\nreturn { topic: `sim/${device}/cmd`, payload: cmd };",
+    "outputs": 1,
+    "noerr": 0,
+    "libs": []
+  },
+  {
+    "id": "m3",
+    "type": "mqtt out",
+    "z": "main",
+    "x": 560,
+    "y": 380,
+    "wires": [],
+    "name": "MQTT publish",
+    "topic": "",
+    "qos": "1",
+    "retain": "",
+    "broker": "broker"
+  },
+  {
+    "id": "h1",
+    "type": "http in",
+    "z": "api",
+    "x": 140,
+    "y": 80,
+    "wires": [
+      [
+        "file"
+      ]
+    ],
+    "name": "",
+    "url": "/panel",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": ""
+  },
+  {
+    "id": "file",
+    "type": "file in",
+    "z": "api",
+    "x": 360,
+    "y": 80,
+    "wires": [
+      [
+        "html"
+      ]
+    ],
+    "name": "panel.html",
+    "filename": "${PANEL_FILE}",
+    "filenameType": "str",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": false,
+    "encoding": "none",
+    "allProps": false
+  },
+  {
+    "id": "html",
+    "type": "function",
+    "z": "api",
+    "x": 540,
+    "y": 80,
+    "wires": [
+      [
+        "r1"
+      ]
+    ],
+    "name": "headers",
+    "func": "msg.headers = { 'Content-Type': 'text/html; charset=utf-8' };\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "libs": []
+  },
+  {
+    "id": "r1",
+    "type": "http response",
+    "z": "api",
+    "x": 700,
+    "y": 80,
+    "wires": [],
+    "name": "",
+    "statusCode": "",
+    "headers": {}
+  },
+  {
+    "id": "h2",
+    "type": "http in",
+    "z": "api",
+    "x": 140,
+    "y": 160,
+    "wires": [
+      [
+        "listfn"
+      ]
+    ],
+    "name": "",
+    "url": "/api/devices",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": ""
+  },
+  {
+    "id": "listfn",
+    "type": "function",
+    "z": "api",
+    "x": 360,
+    "y": 160,
+    "wires": [
+      [
+        "r2"
+      ]
+    ],
+    "name": "list devices",
+    "func": "msg.payload = global.get('sim').list();\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "libs": []
+  },
+  {
+    "id": "r2",
+    "type": "http response",
+    "z": "api",
+    "x": 540,
+    "y": 160,
+    "wires": [],
+    "name": "",
+    "statusCode": "",
+    "headers": {}
+  },
+  {
+    "id": "h3",
+    "type": "http in",
+    "z": "api",
+    "x": 140,
+    "y": 260,
+    "wires": [
+      [
+        "httpcmd"
+      ]
+    ],
+    "name": "",
+    "url": "/api/devices/:id/cmd",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": ""
+  },
+  {
+    "id": "httpcmd",
+    "type": "function",
+    "z": "api",
+    "x": 360,
+    "y": 260,
+    "wires": [
+      [
+        "r3"
+      ],
+      [
+        "m4"
+      ],
+      [
+        "k4"
+      ],
+      [
+        "i4"
+      ]
+    ],
+    "name": "apply command",
+    "func": "const influxMsg = body => ({ method: 'POST', payload: body,\n  url: `${env.get('INFLUX_URL')}/api/v2/write?org=${env.get('INFLUX_ORG')}&bucket=${env.get('INFLUX_BUCKET')}&precision=ms`,\n  headers: { Authorization: `Token ${env.get('INFLUX_TOKEN')}`, 'Content-Type': 'text/plain; charset=utf-8' } });\n\nconst sim = global.get('sim'), lib = global.get('simlib');\nif (!String(msg.req.headers['content-type']).startsWith('application/json')) {\n  msg.statusCode = 415; msg.payload = { error: 'use Content-Type: application/json' };\n  return [msg, null, null, null];\n}\nconst device = msg.req.params.id;\nconst cmd = msg.payload;\nif (cmd && typeof cmd === 'object' && !cmd.id) cmd.id = RED.util.generateId();\nconst ack = sim.command(device, cmd);\nmsg.statusCode = ack.status === 'applied' ? 200 : 400;\nmsg.payload = ack;\nconst state = sim.state(device);\nreturn [msg,\n  state ? [{ topic: `sim/${device}/ack`, payload: ack, retain: false }, { topic: `sim/${device}/state`, payload: state, retain: true }] : null,\n  state ? { topic: 'sim.acks', key: device, payload: ack } : null,\n  state && !ack.duplicate ? influxMsg(lib.commandLine(ack)) : null];",
+    "outputs": 4,
+    "noerr": 0,
+    "libs": []
+  },
+  {
+    "id": "r3",
+    "type": "http response",
+    "z": "api",
+    "x": 580,
+    "y": 220,
+    "wires": [],
+    "name": "",
+    "statusCode": "",
+    "headers": {}
+  },
+  {
+    "id": "m4",
+    "type": "mqtt out",
+    "z": "api",
+    "x": 580,
+    "y": 260,
+    "wires": [],
+    "name": "MQTT publish",
+    "topic": "",
+    "qos": "1",
+    "retain": "",
+    "broker": "broker"
+  },
+  {
+    "id": "k4",
+    "type": "sim-kafka-out",
+    "z": "api",
+    "x": 580,
+    "y": 300,
+    "wires": [],
+    "name": "Kafka publish acks"
+  },
+  {
+    "id": "i4",
+    "type": "http request",
+    "z": "api",
+    "x": 580,
+    "y": 340,
+    "wires": [
+      [
+        "i4-chk"
+      ]
+    ],
+    "name": "InfluxDB write",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "persist": true,
+    "authType": "",
+    "senderr": false
+  },
+  {
+    "id": "i4-chk",
+    "type": "function",
+    "z": "api",
+    "x": 780,
+    "y": 340,
+    "wires": [],
+    "name": "log write errors",
+    "outputs": 0,
+    "noerr": 0,
+    "libs": [],
+    "func": "if (msg.statusCode !== 204) node.warn(`InfluxDB write failed: ${msg.statusCode} ${msg.payload}`);\nreturn null;"
+  },
+  {
+    "id": "h4",
+    "type": "http in",
+    "z": "api",
+    "x": 140,
+    "y": 420,
+    "wires": [
+      [
+        "reload"
+      ]
+    ],
+    "name": "",
+    "url": "/api/reload",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": ""
+  },
+  {
+    "id": "reload",
+    "type": "function",
+    "z": "api",
+    "x": 370,
+    "y": 420,
+    "wires": [
+      [
+        "r4"
+      ]
+    ],
+    "name": "reload devices.json",
+    "func": "try { global.get('sim').reload(); msg.payload = { ok: true }; }\ncatch (e) { msg.statusCode = 400; msg.payload = { ok: false, error: e.message }; }\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "libs": []
+  },
+  {
+    "id": "r4",
+    "type": "http response",
+    "z": "api",
+    "x": 560,
+    "y": 420,
+    "wires": [],
+    "name": "",
+    "statusCode": "",
+    "headers": {}
+  }
+]

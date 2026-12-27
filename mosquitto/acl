@@ -1,0 +1,10 @@
+user nodered
+topic readwrite sim/#
+
+user bridge
+topic read sim/+/telemetry
+topic write sim/+/cmd
+
+user operator
+topic read sim/#
+topic write sim/+/cmd

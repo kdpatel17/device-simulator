@@ -1,0 +1,55 @@
+{
+  "types": {
+    "temperature_sensor": {
+      "params": {
+        "power":   { "type": "boolean", "default": true },
+        "ambient": { "type": "number", "min": -40, "max": 85, "default": 21 }
+      },
+      "signals": {
+        "temperature": {
+          "unit": "degC", "initial": 21, "noise": 0.05, "model": "approach", "tau": 8,
+          "target": { "ref": "ambient" }
+        }
+      }
+    },
+    "motor": {
+      "params": {
+        "power":    { "type": "boolean", "default": true },
+        "setSpeed": { "type": "number", "min": 0, "max": 3000, "default": 1500 },
+        "load":     { "type": "number", "min": 0, "max": 1, "default": 0.3 }
+      },
+      "signals": {
+        "rpm": {
+          "unit": "rpm", "initial": 0, "min": 0, "noise": 3, "model": "approach", "tau": 3,
+          "target": { "if": { "ref": "power" }, "then": { "ref": "setSpeed" }, "else": 0 }
+        },
+        "temperature": {
+          "unit": "degC", "initial": 25, "noise": 0.1, "model": "approach", "tau": 30, "alarmAbove": 80,
+          "target": { "sum": [ 25,
+            { "mul": [ { "ref": "rpm" }, 0.01 ] },
+            { "mul": [ { "ref": "load" }, { "ref": "rpm" }, 0.03 ] } ] }
+        }
+      }
+    },
+    "vehicle": {
+      "params": {
+        "targetSpeed":   { "type": "number", "min": 0, "max": 180, "default": 50 },
+        "cruiseEnabled": { "type": "boolean", "default": false },
+        "cruiseSpeed":   { "type": "number", "min": 30, "max": 180, "default": 80 },
+        "lowBeam":       { "type": "boolean", "default": false }
+      },
+      "signals": {
+        "speed": {
+          "unit": "km/h", "initial": 0, "min": 0, "noise": 0.2, "model": "approach", "tau": 5,
+          "target": { "if": { "ref": "cruiseEnabled" }, "then": { "ref": "cruiseSpeed" }, "else": { "ref": "targetSpeed" } }
+        },
+        "steeringAngle": { "unit": "deg", "initial": 0, "noise": 0.5, "model": "sine", "amplitude": 15, "period": 20 }
+      }
+    }
+  },
+  "devices": [
+    { "id": "temp",    "type": "temperature_sensor", "count": 2 },
+    { "id": "motor",   "type": "motor",              "count": 1 },
+    { "id": "vehicle", "type": "vehicle",            "count": 1 }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "device": "vehicle-001",
+  "sensors": {
+    "speed":         { "path": "Vehicle.Speed" },
+    "steeringAngle": { "path": "Vehicle.Chassis.SteeringWheel.Angle", "integer": true }
+  },
+  "actuators": {
+    "cruiseSpeed":   { "path": "Vehicle.ADAS.CruiseControl.SpeedSet" },
+    "cruiseEnabled": { "path": "Vehicle.ADAS.CruiseControl.IsEnabled" },
+    "lowBeam":       { "path": "Vehicle.Body.Lights.Beam.Low.IsOn" }
+  }
+}

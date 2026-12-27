@@ -1,0 +1,99 @@
+# All ports are bound to 127.0.0.1. Read docs/security.md before changing that.
+name: device-simulator
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    entrypoint: ["/bin/sh", "/sim/entrypoint.sh"]
+    environment:
+      MQTT_NODERED_PASSWORD: ${MQTT_NODERED_PASSWORD:?run ./setup.sh first}
+      MQTT_BRIDGE_PASSWORD: ${MQTT_BRIDGE_PASSWORD:?run ./setup.sh first}
+      MQTT_OPERATOR_PASSWORD: ${MQTT_OPERATOR_PASSWORD:?run ./setup.sh first}
+    volumes:
+      - ./mosquitto:/sim:ro
+      - ./certs:/certs:ro
+    ports: ["127.0.0.1:1883:1883", "127.0.0.1:8883:8883", "127.0.0.1:9001:9001"]
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:4.1.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:19092,HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    ports: ["127.0.0.1:9092:9092"]
+    restart: unless-stopped
+
+  influxdb:
+    image: influxdb:2.7
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_PASSWORD:?run ./setup.sh first}
+      DOCKER_INFLUXDB_INIT_ORG: simulator
+      DOCKER_INFLUXDB_INIT_BUCKET: devices
+      DOCKER_INFLUXDB_INIT_RETENTION: 7d
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN:?run ./setup.sh first}
+    volumes: ["influx-data:/var/lib/influxdb2", "influx-config:/etc/influxdb2"]
+    ports: ["127.0.0.1:8086:8086"]
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  nodered:
+    build: ./nodered
+    environment:
+      UI_USER: ${UI_USER:-admin}
+      UI_PASSWORD: ${UI_PASSWORD:?run ./setup.sh first}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_NODERED_PASSWORD: ${MQTT_NODERED_PASSWORD}
+      KAFKA_BROKERS: kafka:19092
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_ORG: simulator
+      INFLUX_BUCKET: devices
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+      SIM_CONFIG: /config/devices.json
+      SIM_SEED: ${SIM_SEED:-42}
+      PANEL_FILE: /app/public/panel.html
+    volumes: ["./config:/config:ro"]
+    ports: ["127.0.0.1:1880:1880"]
+    depends_on:
+      mosquitto: { condition: service_started }
+      kafka: { condition: service_started }
+      influxdb: { condition: service_healthy }
+    restart: unless-stopped
+
+  kuksa-databroker:
+    image: ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.1
+    command: ["--insecure"]
+    environment:
+      KUKSA_DATABROKER_ADDR: 0.0.0.0
+    ports: ["127.0.0.1:55555:55555"]
+    restart: unless-stopped
+
+  kuksa-bridge:
+    build: ./kuksa-bridge
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_BRIDGE_PASSWORD: ${MQTT_BRIDGE_PASSWORD}
+      KUKSA_HOST: kuksa-databroker
+      KUKSA_MAPPING: /config/kuksa_mapping.json
+    volumes: ["./config:/config:ro"]
+    depends_on: [mosquitto, kuksa-databroker]
+    restart: unless-stopped
+
+volumes:
+  influx-data:
+  influx-config:

@@ -1,0 +1,8 @@
+[
+  { "at": 0,  "device": "motor-001",   "command": { "type": "set", "params": { "setSpeed": 2500, "load": 0.9 } } },
+  { "at": 2,  "device": "vehicle-001", "command": { "type": "set", "params": { "cruiseEnabled": true, "cruiseSpeed": 100 } } },
+  { "at": 4,  "device": "temp-001",    "command": { "type": "fault", "signal": "temperature", "fault": "stuck", "duration": 10 } },
+  { "at": 6,  "device": "temp-002",    "command": { "type": "fault", "signal": "temperature", "fault": "dropout", "duration": 10 } },
+  { "at": 8,  "device": "motor-001",   "command": { "type": "set", "params": { "setSpeed": 99999 } }, "expect": "rejected" },
+  { "at": 20, "device": "motor-001",   "command": { "type": "reset" } }
+]

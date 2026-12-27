@@ -1,0 +1,17 @@
+<script type="text/javascript">
+  RED.nodes.registerType('sim-kafka-out', { category: 'simulator', color: '#c0d8f0', defaults: { name: { value: '' } },
+    inputs: 1, outputs: 0, icon: 'bridge-dash.svg', label() { return this.name || 'Kafka out'; } });
+  RED.nodes.registerType('sim-kafka-in', { category: 'simulator', color: '#c0d8f0',
+    defaults: { name: { value: '' }, topic: { value: 'sim.commands', required: true }, group: { value: 'simulator' } },
+    inputs: 0, outputs: 1, icon: 'bridge-dash.svg', label() { return this.name || this.topic; } });
+</script>
+<script type="text/html" data-template-name="sim-kafka-out">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+</script>
+<script type="text/html" data-template-name="sim-kafka-in">
+  <div class="form-row"><label for="node-input-name">Name</label><input type="text" id="node-input-name"></div>
+  <div class="form-row"><label for="node-input-topic">Topic</label><input type="text" id="node-input-topic"></div>
+  <div class="form-row"><label for="node-input-group">Group</label><input type="text" id="node-input-group"></div>
+</script>
+<script type="text/html" data-help-name="sim-kafka-out"><p>Sends <code>msg.payload</code> as JSON to Kafka topic <code>msg.topic</code>, keyed by <code>msg.key</code>. Brokers come from <code>KAFKA_BROKERS</code>.</p></script>
+<script type="text/html" data-help-name="sim-kafka-in"><p>Outputs each Kafka message value as a string.</p></script>
